@@ -76,6 +76,16 @@ def strip_url_query(url):
     return urlunsplit(urlsplit(url)._replace(query="", fragment=""))
 
 
+def cleanup_vegapull_output(lang_dir):
+    """Remove vegapull's temporary json/ dir and vega.meta.toml."""
+    vegapull_json_dir = lang_dir / "json"
+    if vegapull_json_dir.exists():
+        shutil.rmtree(vegapull_json_dir)
+    meta = lang_dir / "vega.meta.toml"
+    if meta.exists():
+        meta.unlink()
+
+
 def build_language(args, lang):
     """Build punk-records for a single language."""
     logger.info("Building punk-records for language: %s", lang)
@@ -95,6 +105,20 @@ def build_language(args, lang):
     packs_json_path = lang_dir / "json" / "packs.json"
     packs = json.loads(packs_json_path.read_text(encoding="utf-8"))
     logger.info("Found %d packs.", len(packs))
+
+    existing_path = lang_dir / "packs.json"
+    existing_count = 0
+    if existing_path.exists():
+        try:
+            existing_count = len(json.loads(existing_path.read_text(encoding="utf-8")))
+        except json.JSONDecodeError:
+            pass
+
+    if not packs or len(packs) < existing_count * 0.9:
+        cleanup_vegapull_output(lang_dir)
+        raise PackFetchError(
+            f"vegapull returned {len(packs)} packs, existing packs.json has {existing_count}; refusing to overwrite {lang} data."
+        )
 
     # Move packs JSON to root dir — re-serialize for stable key ordering
     if (lang_dir / "packs.json").exists():
@@ -172,13 +196,7 @@ def build_language(args, lang):
         encoding="utf-8",
     )
 
-    # Cleanup vegapull's json dir
-    vegapull_json_dir = lang_dir / "json"
-    if vegapull_json_dir.exists():
-        shutil.rmtree(vegapull_json_dir)
-        os.remove(lang_dir / "vega.meta.toml")
-
-    logger.info("Done. Wrote JSON records to %s", lang_dir)
+    cleanup_vegapull_output(lang_dir=lang_dir)
 
 
 def main():
@@ -211,8 +229,17 @@ def main():
     else:
         languages = [args.language]
 
+    failed_langs = []
     for lang in languages:
-        build_language(args, lang)
+        try:
+            build_language(args, lang)
+        except (PackFetchError, RuntimeError) as e:
+            cleanup_vegapull_output(Path(args.out_dir) / lang)
+            logger.error("Skipping %s: %s", lang, e)
+            failed_langs.append(lang)
+
+    if failed_langs:
+        logger.error("Following languages were skipped due to an error in extracting the data: %s", ", ".join(failed_langs))
 
 
 if __name__ == "__main__":
