@@ -90,7 +90,7 @@ def build_language(args, lang):
 
     # Move packs JSON to root dir — re-serialize for stable key ordering
     if (lang_dir / "packs.json").exists():
-        logger.warning("%s already exists, overwriting.", lang_dir / "packs.json")
+        logger.debug("%s already exists, overwriting.", lang_dir / "packs.json")
         os.remove(lang_dir / "packs.json")
     (lang_dir / "packs.json").write_text(stable_dump(packs), encoding="utf-8")
 
