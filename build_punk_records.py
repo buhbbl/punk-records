@@ -11,6 +11,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 logger = logging.getLogger("punk-records")
 keyword_extract_pattern = r"\[(rush(?:: ?character)?|double attack|banish|blocker|trigger|unblockable|activate: main|main|counter|when attacking|on play|on block|on your opponent\'s attack|on k\.o\.|end of your turn|end of your opponent\'s turn|your turn|opponent\'s turn|once per turn|don!! x(?:10|[1-9]))\]"
@@ -68,6 +69,13 @@ def extract_effect_keywords(effect_text):
     return [keyword for keyword in bracketed + don_minus if keyword.strip()]
 
 
+def strip_url_query(url):
+    """Clean up image urls."""
+    if not url:
+        return url
+    return urlunsplit(urlsplit(url)._replace(query="", fragment=""))
+
+
 def build_language(args, lang):
     """Build punk-records for a single language."""
     logger.info("Building punk-records for language: %s", lang)
@@ -110,6 +118,10 @@ def build_language(args, lang):
             run([args.vegapull, "pull", "--language", lang, "--output", lang_dir, "cards", pack_id])
             out_file = lang_dir / "json" / f"cards_{pack_id}.json"
             cards = json.loads(out_file.read_text(encoding="utf-8"))
+
+            for card in cards:
+                for key in ("img_url", "img_full_url"):
+                    card[key] = strip_url_query(card.get(key))
 
             # Optional split
             if args.split_per_card:
